@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.test.ts"],
+  "exclude": ["src/_staging_runtime", "node_modules", "dist", "dist-app"]
+}

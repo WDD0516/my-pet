@@ -1,0 +1,40 @@
+appId: com.mypet.app
+productName: my-pet
+copyright: my-pet contributors
+
+directories:
+  output: dist-app
+
+files:
+  - dist/**
+  - assets/**
+  - package.json
+  - '!node_modules/**'
+
+asar: true
+asarUnpack:
+  - assets/packs/**
+npmRebuild: false
+electronDist: node_modules/electron/dist
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+win:
+  icon: assets/logo.ico
+  signExecutable: false
+  target:
+    - dir
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}
+
+mac:
+  icon: assets/logo.png
+  category: public.app-category.entertainment
+  identity: '-'
+  hardenedRuntime: false
+  target:
+    - dir

@@ -1,0 +1,207 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release 标签（如 v1.0.0；留空则读取 package.json 版本）'
+        required: false
+        type: string
+      prerelease:
+        description: '标记为预发布版本（Prerelease）'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: Verify & Resolve Version
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Resolve release tag & version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            PKG_VER="$(node -p "require('./package.json').version")"
+            TAG="v${PKG_VER}"
+          fi
+          VERSION="${TAG#v}"
+          if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid release version derived from tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag=${TAG}, version=${VERSION}"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+  build:
+    name: Build (${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.variant }})
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            arch: x64
+            variant: standard
+            builder_args: '--win zip nsis --x64 --publish never'
+          - os: windows-latest
+            platform: win
+            arch: x64
+            variant: xiaodi
+            builder_args: '--win zip nsis --x64 --publish never'
+          - os: macos-latest
+            platform: mac
+            arch: arm64
+            variant: standard
+            builder_args: '--mac dmg zip --arm64 --publish never'
+          - os: macos-latest
+            platform: mac
+            arch: arm64
+            variant: xiaodi
+            builder_args: '--mac dmg zip --arm64 --publish never'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync package version with tag
+        run: npm version "${{ needs.check.outputs.version }}" --no-git-tag-version --allow-same-version
+
+      - name: Prepare xiaodi builtin pack & default config
+        if: matrix.variant == 'xiaodi'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p .xiaodi-dl assets/packs/xiaodi
+          gh release download pack-xiaodi --repo "${{ github.repository }}" --pattern 'xiaodi-pack.tar.gz' --dir .xiaodi-dl --clobber
+          tar -xzf .xiaodi-dl/xiaodi-pack.tar.gz -C assets/packs/xiaodi
+          cat <<'EOF' > .xiaodi-dl/prepare.mts
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { loadPackFromDir } from '../src/main/packs/index.ts';
+
+          const pack = loadPackFromDir('xiaodi', 'assets/packs/xiaodi', 'builtin');
+          if (!pack) throw new Error('Builtin xiaodi pack validation failed');
+          console.log('Validated builtin pack:', pack.id, pack.name, 'anims:', pack.animationCount, 'memes:', pack.memeCount);
+
+          const cfgPath = 'assets/config.jsonc';
+          const cfgRaw = readFileSync(cfgPath, 'utf8');
+          const defaultPets = [
+            {
+              id: pack.id,
+              name: pack.name,
+              packId: pack.id,
+              visible: true,
+              size: pack.defaultSize ?? 300,
+              corner: pack.defaultCorner ?? 'bottom-right',
+              fixedEnabled: false,
+              whisperEnabled: true,
+            },
+          ];
+          const cfgNext = cfgRaw.replace(/"pets"\s*:\s*\[\s*\]/, `"pets": ${JSON.stringify(defaultPets, null, 2)}`);
+          if (cfgNext === cfgRaw) throw new Error('Failed to inject default xiaodi pet into assets/config.jsonc');
+          writeFileSync(cfgPath, cfgNext, 'utf8');
+
+          const builderPath = 'electron-builder.yml';
+          const builderRaw = readFileSync(builderPath, 'utf8');
+          const builderNext = builderRaw
+            .replace('${productName}-${version}-${os}-${arch}.${ext}', '${productName}-${version}-xiaodi-${os}-${arch}.${ext}')
+            .replace('${productName}-${version}-win-${arch}-setup.${ext}', '${productName}-${version}-xiaodi-win-${arch}-setup.${ext}');
+          if (builderNext === builderRaw) throw new Error('Failed to rewrite artifactName in electron-builder.yml');
+          writeFileSync(builderPath, builderNext, 'utf8');
+          EOF
+          node --experimental-strip-types .xiaodi-dl/prepare.mts
+          rm -rf .xiaodi-dl
+
+      - name: Build application bundle
+        run: npm run build
+
+      - name: Package Electron artifacts
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder ${{ matrix.builder_args }}
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}-${{ matrix.arch }}-${{ matrix.variant }}
+          path: |
+            dist-app/*.zip
+            dist-app/*.exe
+            dist-app/*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check.outputs.tag }}
+          name: my-pet ${{ needs.check.outputs.tag }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease == true || contains(needs.check.outputs.tag, '-') }}
+          files: release-assets/*

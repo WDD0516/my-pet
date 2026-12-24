@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-app/
+data/
+.local-data/
+assets/packs/*
+!assets/packs/.gitkeep
+*.log
+.DS_Store
+Thumbs.db

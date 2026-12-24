@@ -1,0 +1,54 @@
+// my-pet 默认配置（JSONC：支持注释）
+// 角色动画、表情包与头像由已导入的宠物包（packs）提供；首次空启动时 pets 为空，
+// 应用会自动弹出设置窗引导选择本地宠物包目录一键导入。
+{
+  "whisperPrompt": "你是主人桌面上的小伙伴，会时不时碎碎念一句。说话自然随意、简短亲切（20字以内），说人话不啰嗦，不要解释自己，不要提你是AI。",
+  "sleepRefuseTexts": [
+    "我在睡觉，别烦我……",
+    "唔……让我再睡一会儿。",
+    "呼……呼……（装作没听见）"
+  ],
+  "sleepStartTexts": ["好困……我先睡一会儿。", "那我去睡啦，晚安。"],
+  "sleepEndTexts": ["唔……我醒了。", "睡饱啦！"],
+  "chatMemoryRounds": 10,
+  "whisperModel": { "provider": "", "model": "" },
+  "chatModel": { "provider": "", "model": "" },
+  "whisperImageEnabled": true,
+  "chatImageEnabled": true,
+  "chatAnimationEnabled": true,
+  "chatImageLimit": 20,
+  "voiceEnabled": false,
+  "voiceName": "edge/zh-CN-XiaoyiNeural",
+  "speechProvider": "deepseek",
+  "voiceVolume": 1,
+  "voiceWhisperEnabled": false,
+  "voiceTodoEnabled": false,
+  "trayEnabled": true,
+  "clickSoundEnabled": false,
+  "nameTooltipEnabled": true,
+  "confineToScreen": false,
+  "environmentCity": "",
+  "notePanelScale": "standard",
+  "eventsRefreshSec": {
+    "whisper": 300,
+    "sleepTalk": 600
+  },
+  "font": {
+    "family": "candy",
+    "size": 14
+  },
+  "physics": {
+    "gravity": 1400,
+    "restitution": 0.78,
+    "groundFriction": 2.5,
+    "ceilingBounce": true,
+    "throwPower": 1,
+    "petCollision": true,
+    "hapticEnabled": true,
+    "tiltGravity": true,
+    "shakeThrow": true,
+    "dragSpring": true,
+    "flightTilt": true
+  },
+  "pets": []
+}
